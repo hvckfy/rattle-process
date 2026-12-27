@@ -1,0 +1,42 @@
+name: Linux
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      USE_BAZEL_VERSION: '9.3.1'
+      PROCESS_TOOL: bazel-bin/tool/process_tool
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: CS21B043/setup-rattle@904e1c6fca6a3562a1964d2b281451dd12ba0316
+        with:
+          commit: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          sources: 'true'
+          swap-gb: '16'
+          cache-proofs: 'false'
+      - name: Build the library and driver
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bazel build --override_module="rattle=$RATTLE_WORKSPACE" --sandbox_default_allow_network=false //...
+      - name: Compare core behavior with CPython
+        run: python3 tests/test_core_differential.py
+      - name: Run live subprocess tests
+        run: python3 -u tests/test_live.py
+      - name: Compare binary stdin with Git
+        run: |
+          PYTHONPATH=tests python3 - <<'PY'
+          from test_live import ENV, PAYLOAD, same
+          result, _ = same(["/usr/bin/git", "hash-object", "--stdin"], env=ENV, input=PAYLOAD)
+          assert result["status"] == "E 0 0", result
+          print("Git hash-object matched on", len(PAYLOAD), "bytes")
+          PY
